@@ -105,8 +105,16 @@ static void cdq(Asm *a) { b1(a, 0x99); wrote(a, EDX); }
 static void bsr(Asm *a, int d, int s) { b1(a, 0x0F); b1(a, 0xBD); m_reg(a, d, s); nofl(a); }
 
 /* SSE2, doubles in xmm0-7 */
-static void sse_rr(Asm *a, int pre, int op, int d, int s) { if (pre) b1(a, pre); b1(a, 0x0F); b1(a, op); m_reg(a, d, s); }
-static void sse_rm(Asm *a, int pre, int op, int d, EA e) { if (pre) b1(a, pre); b1(a, 0x0F); b1(a, op); m_ea(a, d, e); }
+#ifdef TL_PENTIUM3
+/* Fail translation here instead of silently shipping an incompatible opcode
+ * if a future optimization bypasses the PIII decoder. The stack checker
+ * uses plain SSE1 movups, with no prefix. */
+#define CHECK_SSE(pre) do { if (pre) { fprintf(stderr, "unexpected SSE2 emission on Pentium III\n"); abort(); } } while (0)
+#else
+#define CHECK_SSE(pre) ((void)0)
+#endif
+static void sse_rr(Asm *a, int pre, int op, int d, int s) { CHECK_SSE(pre); if (pre) b1(a, pre); b1(a, 0x0F); b1(a, op); m_reg(a, d, s); }
+static void sse_rm(Asm *a, int pre, int op, int d, EA e) { CHECK_SSE(pre); if (pre) b1(a, pre); b1(a, 0x0F); b1(a, op); m_ea(a, d, e); }
 #define movsd_rm(a, d, e) sse_rm(a, 0xF2, 0x10, d, e)
 #define movsd_mr(a, e, s) sse_rm(a, 0xF2, 0x11, s, e)
 #define movapd(a, d, s) do { if ((d) != (s)) sse_rr(a, 0, 0x28, d, s); } while (0)

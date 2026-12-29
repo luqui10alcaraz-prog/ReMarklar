@@ -5,14 +5,16 @@
  *     --plans DIR      write what was found out about every library to DIR (for comparing with plan_shared.py)
  *     --plan PROG OUT  the same for one program
  */
+#ifdef __APPLE__
 #include <libproc.h>
 #include <malloc/malloc.h>
+#include <sys/sysctl.h>
+#endif
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
-#include <sys/sysctl.h>
 #include <time.h>
 #include <unistd.h>
 #include "tx.h"
@@ -20,7 +22,16 @@
 static int jobs; static struct timespec t0;
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)(t.tv_sec - t0.tv_sec) + (double)(t.tv_nsec - t0.tv_nsec) / 1e9; }
 static double cpu(void) { struct rusage r; getrusage(RUSAGE_SELF, &r); return (double)(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + (double)(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6; }
+#ifdef __APPLE__
 static void say(const char *what) { struct rusage_info_v4 r; if (proc_pid_rusage(getpid(), RUSAGE_INFO_V4, (rusage_info_t *)&r)) memset(&r, 0, sizeof r); fprintf(stderr, "%6.2f s (%6.2f of processors, %4llu MB)  %s\n", now(), cpu(), r.ri_lifetime_max_phys_footprint >> 20, what); if (getenv("TX_MEM")) { malloc_statistics_t m; malloc_zone_statistics(NULL, &m); fprintf(stderr, "         now %llu MB; %zu MB in %u pieces, %zu MB held\n", r.ri_phys_footprint >> 20, m.size_in_use >> 20, m.blocks_in_use, m.size_allocated >> 20); } }	/* memory: the most so far, as Activity Monitor counts it */
+#else
+static void say(const char *what) {
+    struct rusage r = {0};
+    getrusage(RUSAGE_SELF, &r);
+    fprintf(stderr, "%6.2f s (%6.2f CPU, %4ld MiB peak RSS)  %s\n",
+            now(), cpu(), r.ru_maxrss >> 10, what);
+}
+#endif
 
 /* ---- work for all cores ---- */
 typedef struct { void (*f)(u32); u32 n; const u32 *order; atomic_uint next; } Pool;
@@ -99,9 +110,17 @@ static void job_one(u32 k) {
 }
 static void lib_gen(u32 k) { Lib *L = &libs[k]; generate(L->p, &L->out); free(L->p->fn); free(L->p->pool); free(L->p->ftab); L->p->fn = NULL; L->p->pool = NULL; L->p->ftab = NULL; L->p->nfn = 0; gen_free_scratch(); }
 int main(int argc, char **argv) {
+#ifdef __APPLE__
     /* the system's malloc keeps hundreds of MB of what was freed for later, unless it is told not to, and that is only possible before a program starts */
     if (!getenv("MallocSpaceEfficient")) { char p[4096]; u32 n = sizeof p; extern int _NSGetExecutablePath(char *, u32 *); setenv("MallocSpaceEfficient", "1", 1); setenv("MallocLargeCache", "0", 1); if (!_NSGetExecutablePath(p, &n)) execv(p, argv); }
     clock_gettime(CLOCK_MONOTONIC, &t0); size_t l = sizeof jobs; if (sysctlbyname("hw.ncpu", &jobs, &l, NULL, 0) || jobs < 1) jobs = 4; if (jobs > 12) jobs = 12; /* more only costs memory */ if (getenv("TX_JOBS")) jobs = atoi(getenv("TX_JOBS"));
+#else
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    jobs = sysconf(_SC_NPROCESSORS_ONLN);
+    if (jobs > 12) jobs = 12;
+    if (getenv("TX_JOBS")) jobs = atoi(getenv("TX_JOBS"));
+#endif
+    if (jobs < 1 || jobs > 64) die("TX_JOBS must be 1..64");
     const char *pos[2], *rtd = NULL, *libout = NULL; int np = 0; for (int k = 1; k < argc; k++) if (!strcmp(argv[k], "--roots")) { u32 n, *v = read_hex(argv[++k], &n); for (u32 i = 0; i < n; i++) PUSH(rootv, nroots, rootcap, v[i]); free(v); } else if (!strcmp(argv[k], "--cfm")) cfmlist = argv[++k]; else if (!strcmp(argv[k], "--rt")) rtd = argv[++k]; else if (!strcmp(argv[k], "--libs")) libout = argv[++k]; else if (!strcmp(argv[k], "--maps")) maps = 1; else if (!strcmp(argv[k], "--eh")) listeh = 1; else if (!strcmp(argv[k], "--plans")) plandir = argv[++k]; else if (!strcmp(argv[k], "--plan")) k += 3; else if (!strcmp(argv[k], "--batch")) k += 2; else if (np < 2) pos[np++] = argv[k];
     if (np < 2) { fprintf(stderr, "usage: tx [--roots FILE]... SYSROOT LIBLIST\n"); return 2; } sysroot = pos[0]; read_list(pos[1]); nroots = sort_uniq(rootv, nroots); find_libs(); if (plandir) { mkdir(plandir, 0777); each(nlibs, order, lib_dump); say("plans written"); }
     u64 in = 0; u32 fs = 0; for (u32 k = 0; k < nlibs; k++) { in += libs[k].p->insns; fs += libs[k].p->nfunc; } fprintf(stderr, "%u libraries, %u entries, %llu instructions, %u names missing\n", nlibs, fs, in, nmissing);

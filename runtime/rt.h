@@ -171,7 +171,12 @@ static inline double rt_fma_sse(double a, double b, double c) {
     double f = (p - (s - z)) + (c - z);
     return s + (f + e);
 }
+#ifdef TL_PENTIUM3
+extern double fma(double, double, double);
+#define FMA(a, b, c) fma((a), (b), (c))
+#else
 #define FMA(a, b, c) rt_fma_sse((a), (b), (c))
+#endif
 #else
 #define FMA(a, b, c) __builtin_fma((a), (b), (c))
 #endif

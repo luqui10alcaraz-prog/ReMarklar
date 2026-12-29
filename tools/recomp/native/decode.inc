@@ -38,6 +38,16 @@ static Inf bad(void) { return (Inf){ .kind = K_BAD, .ug = ALLG, .uf = ~0u, .uc =
 static Inf info(u32 w) {
     Inf i = { .kind = K_OP };
     u32 op = w >> 26, d = rD(w), a = rA(w), b = rB(w), c = rC(w), xo;
+#ifdef TL_PENTIUM3
+    /* Spill the entire PPC state before calling rt_interp_op. Even dcbz
+     * normally emits XORPD. No guest FPR may live in an XMM register. */
+    if ((op >= 48 && op <= 55) || op == 59 || op == 63) return interp();
+    if (op == 31) switch (XO(w)) {
+        case 535: case 567: case 599: case 631:
+        case 663: case 695: case 727: case 759: case 983:
+        case 1014: return interp();
+    }
+#endif
     u64 D = G1(d), A = G1(a), B = G1(b), A0 = G0(a);
     switch (op) {
     case 18: i.kind = K_B; return i;

@@ -1,0 +1,108 @@
+#!/bin/sh
+# initramfs, 32-bit i686. The only input comes from the local keyboard.
+export PATH=/bin
+/bin/busybox mount -t proc proc /proc
+/bin/busybox --install -s /bin
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+exec </dev/tty1 >/dev/tty1 2>&1
+say() {
+    echo "$*"
+    [ ! -c /dev/ttyS0 ] || echo "$*" > /dev/ttyS0
+}
+finish() {
+    sync
+    umount /media 2>/dev/null
+    say "Pulsa Enter para apagar. Retira el USB con la maquina apagada."
+    read -r answer
+    poweroff -f
+    while :; do sleep 60; done
+}
+fail() {
+    say "ERROR - $*"
+    say "Instalacion NO confirmada. No intentes arrancar una copia incompleta."
+    finish
+}
+set -o pipefail
+say "TenLives v4 - Acer TravelMate 250 - Instalacion BIOS en PATA"
+while read -r f; do insmod "$f" || fail "No se pudo cargar $f"; done </load
+say "Buscando el USB de instalacion..."
+for i in $(seq 1 35); do
+    for part in /sys/class/block/sd?3; do
+        case "$(readlink -f "$part")" in
+            */usb[0-9]*/*) ;;
+            *) continue ;;
+        esac
+        src=/dev/$(basename "$part")
+        mount -t vfat -o ro,nosuid,nodev,noexec "$src" /media || { dmesg | tail -4; fail "No se puede montar $src."; }
+        if [ "$(cat /media/acer.id 2>/dev/null)" = TLACER4 ] && [ -f /media/acer.gz ]; then
+            break 2
+        fi
+        umount /media || fail "No se pudo desmontar el USB."
+    done
+    sleep 1
+done
+[ -f /media/acer.gz ] || fail "No se encontro el instalador USB."
+say "Origen $src (solo lectura). Verificando SHA-256 del archivo comprimido..."
+(cd /media && sha256sum -c /source.sha) || fail "USB ilegible o alterado."
+# Require a unique, fixed, direct ATA disk. Never select a USB or a partition.
+select_disk() {
+    found=0
+    for b in /sys/block/sd?; do
+        [ -e "$b/device" ] || continue
+        p=$(readlink -f "$b/device") || return 1
+        case "$p" in
+            */usb*|*/virtual/*) continue ;;
+            */ata[0-9]*/*) ;;
+            *) continue ;;
+        esac
+        found=$((found+1))
+        d=$(basename "$b")
+        model=$(cat "$b/device/model") || return 1
+        controller=$(echo "$p" | sed 's,/ata[0-9].*,,')
+        id="$(cat "$controller/vendor")/$(cat "$controller/device")"
+        say "IDE $d   $model   PCI $id" >&2
+        case "$id" in
+            0x8086/0x24ca|0x8086/0x24cb) ;;
+            0x8086/0x7010) [ "$model" = "QEMU HARDDISK   " ] || [ "$(echo "$model" | sed 's/ *$//')" = "QEMU HARDDISK" ] || return 1 ;;
+            *) return 1 ;;
+        esac
+        [ "$(cat "$b/removable")" = 0 ] && [ "$(cat "$b/ro")" = 0 ] || return 1
+        [ "$(cat "$b/queue/logical_block_size")" = 512 ] || return 1
+        [ -b "/dev/$d" ] && [ -z "$(ls -A "$b/holders")" ] || return 1
+        grep -q "^/dev/$d" /proc/mounts && return 1
+        n=$(cat "$b/size") || return 1
+        [ "$n" -ge 16793600 ] || return 1
+        # A surviving backup GPT can supersede the new MBR. Refuse such disks.
+        for sector in 1 $((n-1)); do
+            dd if="/dev/$d" bs=512 count=1 skip="$sector" of=/tmp/sector status=none || return 1
+            [ "$(wc -c </tmp/sector)" -eq 512 ] || return 1
+            [ "$(head -c 8 /tmp/sector | od -An -tx1 | tr -d ' ')" != 4546492050415254 ] || return 1
+        done
+        identity="$p/$d/$model/$n/$(cat "$b/diskseq")"
+    done
+    [ "$found" = 1 ]
+}
+select_disk || fail "Se requiere un solo IDE ICH4/ICH4-M, 512 B, sin GPT, >=8200 MiB."
+old="$identity"
+mib=$((n/2048))
+say "DESTINO /dev/$d   $model   $mib MiB ($n sectores)"
+say "ATENCION: se perderan TODAS las particiones y datos del disco, incluido BFS4."
+say "Se instalaran MBR, arranque BIOS y CheetahIDE (8192 MiB). Resto sin asignar."
+say "Conecta el cargador. Si no es tu disco o no hay respaldo, pulsa Enter."
+say "Para continuar escribe exactamente: borrar $d $mib"
+IFS= read -r response || finish
+if [ "$response" != "borrar $d $mib" ]; then
+    say "Cancelado. No se escribio el disco."
+    finish
+fi
+select_disk && [ "$identity" = "$old" ] || fail "Cambio de dispositivo."
+say "Escribiendo 8200 MiB en /dev/$d. Puede tardar varios minutos. No apagar."
+gzip -dc /media/acer.gz | dd of="/dev/$d" bs=1M iflag=fullblock count=8200 conv=fsync || fail "Fallo la copia."
+sync
+blockdev --flushbufs "/dev/$d" || fail "No se pudo vaciar la cache."
+say "Releyendo los 8200 MiB y verificando SHA-256. No apagar."
+digest=$(dd if="/dev/$d" bs=1M count=8200 iflag=fullblock | sha256sum) || fail "Fallo la lectura."
+[ "$digest" = "$(cat /raw.sha)  -" ] || fail "SHA-256 distinto. No usar la copia."
+say "COPIA VERIFICADA - MBR + CheetahIDE. SHA-256 correcto."
+finish

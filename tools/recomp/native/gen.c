@@ -134,6 +134,9 @@ static u32 loop_end(G *g, u32 L) {
 static void record(G *g, u32 L, int fallthrough) {
     LState *s = &g->st[L]; memset(s, -1, sizeof *s); s->valid = 1;
     u64 in = live_in(g, L); u32 fin = flive_in(g, L); int k = 0;
+#ifdef TL_PENTIUM3
+    fin = 0;
+#endif
     u32 e = loop_end(g, L);
     if (e && fallthrough) {					/* a loop that is entered from above: the registers it uses most, wherever they are now */
         int uses[NG] = { 0 }, fu[32] = { 0 };
@@ -523,6 +526,9 @@ void gen_prelude(Out *o) {
     static const u32 k[K_BYTES / 4] = { 0, 0x80000000u, 0, 0x80000000u, ~0u, 0x7FFFFFFFu, ~0u, 0x7FFFFFFFu, 0xFFF80000u, 0xFFF80000u, 0xFFF80000u, 0xFFF80000u, 0, 0x3FF00000u, 0, 0, 0x02000000u, 0x41A00000u, 0, 0 };
     u32 lab[LOCALS]; for (int q = 0; q < LOCALS; q++) lab[q] = newlabel(a);
     place(a, lab[L_K]); for (int q = 0; q < K_BYTES / 4; q++) b4(a, k[q]);
+#ifdef TL_PENTIUM3
+    place(a, lab[L_FMA]); /* No calls here, even in cold paths. */
+#else
     place(a, lab[L_FMA]); {							/* xmm0 * xmm1 + xmm2 -> xmm0, rounded once: rt_fma_sse of rt.h, the same steps in the same order; uses eax and xmm0-6 */
         u32 slow = newlabel(a);
 #define S_(op, x, y) sse_rr(a, 0xF2, op, x, y)
@@ -539,6 +545,7 @@ void gen_prelude(Out *o) {
         S_(F_ADD, 3, 6); S_(F_ADD, 0, 3); b1(a, 0xC3);
         place(a, slow); S_(F_ADD, 3, 2); movapd(a, 0, 3); b1(a, 0xC3);
     }
+#endif
     place(a, lab[L_BADRET]); {						/* eax: the address the call should have come back to. Returns, or leaves the function that called */
         u32 out = newlabel(a); alu_ri(a, SUB, ESP, 12); mov_mr(a, slot(0), EAX); call_sym(a, SYM(RT_BADRET)); test_rr(a, EAX, EAX); lea(a, ESP, at(ESP, 12)); jump(a, CC_NE, out); b1(a, 0xC3);
         place(a, out); alu_ri(a, ADD, ESP, 16); b1(a, 0xC3);

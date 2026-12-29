@@ -251,6 +251,9 @@ uint64_t rt_kernel_uptime_ns(void) {
 }
 
 static __attribute__((noreturn)) void rt_thread_entry(void) {
+#ifdef TL_PENTIUM3
+    rt_set_fpscr(C.fpscr);
+#endif
     rt_call(C.start_pc);
     for (;;) { struct nmsg m; nrpc(&m, (uint32_t)tiny_mach(-27), 3600, 24); }	/* thread_terminate(self) */
 }

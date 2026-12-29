@@ -31,3 +31,9 @@
 __pycache__/
 xcuserdata/
 .DS_Store
+
+# Local installation media and generated disk images
+*.iso
+*.img
+*.dmg
+__pycache__/

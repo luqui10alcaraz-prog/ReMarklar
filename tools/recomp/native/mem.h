@@ -2,7 +2,9 @@
  * Intel programs that was 300 MB too much. Here big blocks come straight from the system and go straight back. */
 #ifndef TL_MEM
 #define TL_MEM
+#ifdef __APPLE__
 #include <malloc/malloc.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>

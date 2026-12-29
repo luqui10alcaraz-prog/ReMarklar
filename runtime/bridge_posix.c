@@ -619,14 +619,25 @@ static int do_sysctl(uint32_t namep, uint32_t namelen, uint32_t oldp, uint32_t o
         case 2: return put_sysctl_str(oldp, oldlenp, rt_hw_model());              /* HW_MODEL */
         case 3: case 25: return put_sysctl_int(oldp, oldlenp, 1, 4);              /* HW_NCPU, HW_AVAILCPU */
         case 4: return put_sysctl_int(oldp, oldlenp, 4321, 4);                    /* HW_BYTEORDER */
+#ifdef TL_PENTIUM3
+        case 5: case 6: case 24: {
+            /* XNU 124 exports physical and non-wired memory as 32-bit values. */
+            int query[2] = {CTL_HW, mib[1] == 24 ? 5 : mib[1]};
+            uint32_t bytes = 0;
+            size_t size = sizeof bytes;
+            if (sysctl(query, 2, &bytes, &size, 0, 0) < 0) return errno;
+            return put_sysctl_int(oldp, oldlenp, bytes, mib[1] == 24 ? 8 : 4);
+        }
+#else
         case 5: case 6: return put_sysctl_int(oldp, oldlenp, 0x40000000, 4);      /* HW_PHYSMEM, HW_USERMEM */
+        case 24: return put_sysctl_int(oldp, oldlenp, 0x40000000, 8);             /* HW_MEMSIZE */
+#endif
         case 7: return put_sysctl_int(oldp, oldlenp, 4096, 4);                    /* HW_PAGESIZE */
         case 13: return put_sysctl_int(oldp, oldlenp, 0, 4);                      /* HW_VECTORUNIT: no AltiVec */
         case 15: return put_sysctl_int(oldp, oldlenp, 1000000000, 4);             /* HW_CPU_FREQ */
         case 16: return put_sysctl_int(oldp, oldlenp, 133000000, 4);              /* HW_BUS_FREQ */
         case 17: return put_sysctl_int(oldp, oldlenp, 32, 4);                     /* HW_CACHELINE */
         case 23: return put_sysctl_int(oldp, oldlenp, (int64_t)GUEST_TB_FREQ, 4); /* HW_TB_FREQ */
-        case 24: return put_sysctl_int(oldp, oldlenp, 0x40000000, 8);             /* HW_MEMSIZE */
         }
     }
     if (mib[0] == CTL_KERN && namelen == 2) {

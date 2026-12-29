@@ -337,7 +337,12 @@ int fesetround(int m) {
     csr = (csr & ~0x6000u) | ((uint32_t)m << 3);
     __asm__ volatile("ldmxcsr %0" : : "m"(csr));
     uint16_t cw; __asm__ volatile("fnstcw %0" : "=m"(cw));
+#ifdef TL_PENTIUM3
+    /* PPC double operations and the split product in fma need 53 bits. */
+    cw = (uint16_t)((cw & ~0x0F00u) | (uint16_t)m | 0x0200u);
+#else
     cw = (uint16_t)((cw & ~0x0C00u) | (uint16_t)m | 0x0300u);	/* rounding = m, 64-bit precision */
+#endif
     __asm__ volatile("fldcw %0" : : "m"(cw));
     return 0;
 }
@@ -358,7 +363,11 @@ double nearbyint(double x) {
     volatile double t = x + big;
     return t - big;
 }
+#ifdef TL_PENTIUM3
+double sqrt(double x) { double r; __asm__("fsqrt" : "=t"(r) : "0"(x)); return r; }
+#else
 double sqrt(double x) { double r; __asm__("sqrtsd %1, %0" : "=x"(r) : "x"(x)); return r; }
+#endif
 #pragma STDC FP_CONTRACT OFF
 /* a*b + c with the product kept exact (Dekker/Veltkamp split + TwoSum: ~106-bit intermediate), SSE only */
 double fma(double a, double b, double c) {

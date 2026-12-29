@@ -1,6 +1,14 @@
 <p align="center"><img src="docs/images/tenlives.png" alt="Mac OS X Cheetah on an iMac, a MacBook Pro and a MacBook Air" width="900"></p>
 
-# TenLives
+# ReMarklar
+
+ReMarklar is a fork of [TenLives](https://github.com/Jab-Bonstein/TenLives) aimed at running Mac OS X 10.0.3 Cheetah on a wider range of x86 PCs. It adds a Legacy BIOS path for older PCs while retaining the upstream Intel Mac and EFI workflow.
+
+The Acer TravelMate 250 has booted its installed Cheetah system using the experimental ICH4-M USB boot profile. SeaBIOS tests cover IDE and HFS+ discovery and destination selection in Apple's installer. A complete graphical installation with automatic BIOS bootloader setup and broader hardware support remain in development.
+
+The [PC guide](cheetah/bios/README.md) describes the layout, setup and validation. The original TenLives instructions and credits follow below.
+
+## Original TenLives documentation
 
 # AI Disclaimer:
 I just wanted to be fully transparent that the majority of this project was coded by Claude. I directed it and tested it on my Macs myself. 

@@ -5,6 +5,12 @@ set -e
 ROOT=${0:A:h:h:h:h}; O=$1; shift; mkdir -p $O; R=$ROOT/runtime
 F=(-DGUEST_DARWIN1 -DDARWIN1_KERNEL -DMACH_PASSTHRU -DRT_THREADS -target i386-apple-macos10.4 -c -O1 -fno-pic -static -msse3 -mfpmath=sse -fno-stack-protector -fno-asynchronous-unwind-tables -fno-exceptions
    -fno-math-errno -fwrapv -fno-strict-aliasing -w -nostdlibinc -isystem $R/i386/include -I$R -DRT_IDENTITY -DTINYLIBC '-DCOMMPAGE_EA(a)=((a)-0xFFFF8000u+0x8DFF8000u)' '-DCHEETAH_FS=""')
+if [[ $1 == --pentium3 ]]; then
+  shift
+  F=(${F:#-msse3})
+  F=(${F:#-mfpmath=sse} -march=pentium3 -mno-sse -mno-sse2 -mfpmath=387
+     -ffp-contract=off -DTL_PENTIUM3 -DRT_NO_XLAT)
+fi
 T=('-DIMAGE_HEADER="shared/image_tx.h"' -DGUEST_PATH=rt_prog.path -include $R/shared/image_tx.h)
 clang $F $T $R/rt_core.c -o $O/rt_core.o & p=($!); clang $F $T $R/i386/rt_host_i386.c -o $O/rt_host_i386.o & p+=($!)
 for f in bridge_posix mach_darwin1; do clang $F $R/$f.c -o $O/$f.o & p+=($!); done; clang $F $R/i386/tinylibc.c -o $O/tinylibc.o & p+=($!)

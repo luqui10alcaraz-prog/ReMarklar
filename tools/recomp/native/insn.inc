@@ -265,6 +265,7 @@ static void op31(G *g, u32 w) {
 
 /* ---- floating point ---- */
 static void sse_k(G *g, int pre, int op, int x, u32 k) {	/* with a number from the table in front of the code */
+    CHECK_SSE(pre);
     Asm *a = &g->a; if (pre) b1(a, (u32)pre); b1(a, 0x0F); b1(a, (u32)op); b1(a, (u32)x << 3 | 5); rel(a, R_ABS, LOCAL(L_K)); b4(a, k);
 }
 static void to_single(Asm *a, int x) { sse_rr(a, 0xF2, F_CVT, x, x); sse_rr(a, 0xF3, F_CVT, x, x); }

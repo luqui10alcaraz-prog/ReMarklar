@@ -5,7 +5,13 @@
  *
  * A program: header pages (struct rt_prog of runtime/shared/image_tx.h at 0x3000 in them), the jumps the libraries use to reach the runtime, the
  * runtime (the same bytes in every program), then what is its own: code, tables, and the memory that is not in libs.img. */
+#ifdef __APPLE__
 #include <CommonCrypto/CommonDigest.h>
+#else
+#include <openssl/sha.h>
+#define CC_SHA1 SHA1
+typedef unsigned int CC_LONG;
+#endif
 #include <fcntl.h>
 #include <stdio.h>
 #include <sys/mman.h>
@@ -158,6 +164,9 @@ void lib_place(u32 k) {						/* one library's part of it */
 void libs_close(const char *path) {
     u8 h[20]; CC_SHA1(img + PG, code_size, h); hex(h, libs_id); CC_SHA1(img + img_guest, (CC_LONG)(img_size - img_guest), h); hex(h, libs_guest_id);
     memcpy(img, "CHLIBIMG", 8); memcpy(img + 8, libs_id, 40); put32(img + 48, LIB_BASE); put32(img + 52, code_size); put32(img + 56, img_guest); put32(img + 60, (u32)(img_size - img_guest)); memcpy(img + 64, libs_guest_id, 40);
+    /* Standalone executables have no shared mapping. An empty image ID
+     * tells cheetah_map_libs not to attempt a zero-byte mmap. */
+    if (!nlibs) libs_id[0] = libs_guest_id[0] = 0;
     char t[2100]; snprintf(t, sizeof t, "%s.tmp", path); if (rename(t, path)) die("cannot write %s", path); mprotect(img, img_size, PROT_READ);
 }
 
